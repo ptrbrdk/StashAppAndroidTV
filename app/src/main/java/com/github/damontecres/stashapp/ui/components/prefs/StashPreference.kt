@@ -12,6 +12,8 @@ import androidx.preference.PreferenceManager
 import com.github.damontecres.stashapp.PreferenceScreenOption
 import com.github.damontecres.stashapp.R
 import com.github.damontecres.stashapp.StashApplication
+import com.github.damontecres.stashapp.handy.loadConfirmationEnabled
+import com.github.damontecres.stashapp.handy.loadFailureNoticeEnabled
 import com.github.damontecres.stashapp.navigation.Destination
 import com.github.damontecres.stashapp.proto.PlaybackBackend
 import com.github.damontecres.stashapp.proto.PlaybackFinishBehavior
@@ -26,6 +28,7 @@ import com.github.damontecres.stashapp.util.cacheDurationPrefToDuration
 import com.github.damontecres.stashapp.util.isNotNullOrBlank
 import com.github.damontecres.stashapp.util.updateAdvancedPreferences
 import com.github.damontecres.stashapp.util.updateCachePreferences
+import com.github.damontecres.stashapp.util.updateHandyPreferences
 import com.github.damontecres.stashapp.util.updateInterfacePreferences
 import com.github.damontecres.stashapp.util.updateMpvPreferences
 import com.github.damontecres.stashapp.util.updatePinPreferences
@@ -1498,6 +1501,87 @@ sealed interface StashPreference<T> {
         val ScreensaverFilter =
             StashClickablePreference(
                 title = R.string.screensaver_filter,
+            )
+
+        // Handy
+        val HandySettings =
+            StashDestinationPreference(
+                title = R.string.handy,
+                summary = R.string.handy_settings_summary,
+                destination = Destination.Settings(PreferenceScreenOption.HANDY),
+            )
+        val HandyEnable =
+            StashSwitchPreference(
+                title = R.string.handy_enable,
+                prefKey = R.string.pref_key_handy_enabled,
+                defaultValue = false,
+                getter = { it.handyPreferences.enabled },
+                setter = { prefs, value ->
+                    prefs.updateHandyPreferences { enabled = value }
+                },
+                summaryOn = R.string.stashapp_actions_enable,
+                summaryOff = R.string.transcode_options_disabled,
+            )
+        val HandyConnectionKey =
+            object : StashStringPreference(
+                title = R.string.handy_connection_key,
+                prefKey = R.string.pref_key_handy_connection_key,
+                defaultValue = "",
+                getter = { it.handyPreferences.connectionKey },
+                setter = { prefs, value ->
+                    prefs.updateHandyPreferences { connectionKey = value.trim() }
+                },
+                summary = null,
+            ) {
+                override fun summary(
+                    context: Context,
+                    value: String?,
+                ): String = if (value.isNotNullOrBlank()) value else context.getString(R.string.handy_connection_key_not_set)
+            }
+        val HandyTestConnection =
+            StashClickablePreference(
+                title = R.string.handy_test_connection,
+                summary = R.string.handy_test_connection_summary,
+            )
+        val HandySyncOffset =
+            StashSliderPreference(
+                title = R.string.handy_sync_offset,
+                prefKey = R.string.pref_key_handy_sync_offset,
+                defaultValue = 0,
+                min = -1000,
+                max = 1000,
+                interval = 10,
+                getter = { it.handyPreferences.syncOffsetMs },
+                setter = { prefs, value ->
+                    prefs.updateHandyPreferences { syncOffsetMs = value }
+                },
+                summarizer = { value ->
+                    value?.let {
+                        StashApplication.getApplication().getString(R.string.handy_sync_offset_value, it)
+                    }
+                },
+            )
+        val HandyLoadConfirmation =
+            StashSwitchPreference(
+                title = R.string.handy_show_load_confirmation,
+                prefKey = R.string.pref_key_handy_load_confirmation,
+                defaultValue = true,
+                getter = { it.handyPreferences.loadConfirmationEnabled },
+                setter = { prefs, value ->
+                    prefs.updateHandyPreferences { showLoadConfirmation = value }
+                },
+                summary = R.string.handy_show_load_confirmation_summary,
+            )
+        val HandyLoadFailureNotice =
+            StashSwitchPreference(
+                title = R.string.handy_show_load_failure_notice,
+                prefKey = R.string.pref_key_handy_load_failure_notice,
+                defaultValue = true,
+                getter = { it.handyPreferences.loadFailureNoticeEnabled },
+                setter = { prefs, value ->
+                    prefs.updateHandyPreferences { showLoadFailureNotice = value }
+                },
+                summary = R.string.handy_show_load_failure_notice_summary,
             )
     }
 }

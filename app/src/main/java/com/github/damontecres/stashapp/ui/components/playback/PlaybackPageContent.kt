@@ -81,6 +81,7 @@ import coil3.SingletonImageLoader
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.size.Scale
+import com.github.damontecres.stashapp.R
 import com.github.damontecres.stashapp.StashApplication
 import com.github.damontecres.stashapp.StashExoPlayer
 import com.github.damontecres.stashapp.api.fragment.FullSceneData
@@ -89,6 +90,16 @@ import com.github.damontecres.stashapp.api.fragment.StashData
 import com.github.damontecres.stashapp.data.DataType
 import com.github.damontecres.stashapp.data.VideoFilter
 import com.github.damontecres.stashapp.data.room.PlaybackEffect
+import com.github.damontecres.stashapp.handy.HandyApiV2
+import com.github.damontecres.stashapp.handy.HandyLoadResult
+import com.github.damontecres.stashapp.handy.HandyPlayerListener
+import com.github.damontecres.stashapp.handy.HandyServerTime
+import com.github.damontecres.stashapp.handy.HandySyncController
+import com.github.damontecres.stashapp.handy.describe
+import com.github.damontecres.stashapp.handy.handyScriptUrl
+import com.github.damontecres.stashapp.handy.loadConfirmationEnabled
+import com.github.damontecres.stashapp.handy.loadFailureNoticeEnabled
+import com.github.damontecres.stashapp.handy.resolveHostForHandy
 import com.github.damontecres.stashapp.navigation.NavigationManager
 import com.github.damontecres.stashapp.playback.PlaylistFragment
 import com.github.damontecres.stashapp.playback.TrackActivityPlaybackListener
@@ -128,6 +139,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -161,6 +173,7 @@ class PlaybackViewModel :
     private lateinit var player: Player
     private var trackActivity by Delegates.notNull<Boolean>()
     private var trackActivityListener: TrackActivityPlaybackListener? = null
+    private var handy: HandySyncController? = null
 
     private val _state = MutableStateFlow(PlaybackState())
     val state: StateFlow<PlaybackState> = _state
@@ -195,6 +208,7 @@ class PlaybackViewModel :
         this.exceptionHandler = LoggingCoroutineExceptionHandler(server, viewModelScope)
         player.addListener(this)
         addCloseable { player.removeListener(this@PlaybackViewModel) }
+        setupHandy(uiConfig)
         if (trackActivity) {
             addCloseable("tracking") {
                 trackActivityListener?.let {
@@ -205,10 +219,59 @@ class PlaybackViewModel :
         }
     }
 
+    private fun setupHandy(uiConfig: ComposeUiConfig) {
+        val prefs = uiConfig.preferences.handyPreferences
+        if (!prefs.enabled) return
+        val context = StashApplication.getApplication()
+        val device = HandyApiV2(prefs.connectionKey.trim(), server.okHttpClient)
+        val controller =
+            HandySyncController(
+                device = device,
+                scope = viewModelScope,
+                position = { player.currentPosition },
+                syncOffsetMs = prefs.syncOffsetMs.toLong(),
+                serverTimeOffset = { HandyServerTime.offset(device) },
+                onLoadResult = { sceneId, result ->
+                    if (state.value.mediaItemTag
+                            ?.item
+                            ?.id != sceneId
+                    ) {
+                        return@HandySyncController
+                    }
+                    val message =
+                        when (result) {
+                            HandyLoadResult.Loaded -> {
+                                if (prefs.loadConfirmationEnabled) context.getString(R.string.handy_script_loaded) else null
+                            }
+
+                            is HandyLoadResult.Failed -> {
+                                if (prefs.loadFailureNoticeEnabled) {
+                                    context.getString(R.string.handy_script_failed, result.error.describe(context))
+                                } else {
+                                    null
+                                }
+                            }
+                        }
+                    message?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+                },
+                // viewModelScope is already cancelled when the closeable runs
+                releaseScope = MainScope(),
+            )
+        val listener = HandyPlayerListener(player, controller)
+        player.addListener(listener)
+        controller.setPlaying(player.isPlaying, player.playbackParameters.speed)
+        handy = controller
+        addCloseable("handy") {
+            player.removeListener(listener)
+            controller.release()
+        }
+    }
+
     private var sceneJob: Job = Job()
 
     fun changeScene(tag: PlaylistFragment.MediaItemTag) {
         sceneJob.cancelChildren()
+        handy?.clearScene()
         _state.update {
             PlaybackState(
                 mediaItemTag = tag,
@@ -381,6 +444,19 @@ class PlaybackViewModel :
                         )
                     } else {
                         it
+                    }
+                }
+                if (state.value.mediaItemTag
+                        ?.item
+                        ?.id == sceneId
+                ) {
+                    handy?.let { handy ->
+                        val scriptUrl =
+                            scene.paths.funscript
+                                ?.takeIf { scene.interactive }
+                                ?.let { handyScriptUrl(it, server.apiKey) }
+                                ?.let { withContext(Dispatchers.IO) { resolveHostForHandy(it) } }
+                        handy.loadScene(sceneId, scriptUrl)
                     }
                 }
             }

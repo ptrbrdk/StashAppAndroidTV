@@ -250,4 +250,29 @@
     <string name="mpv_gpu_next">MPV: Use gpu-next</string>
     <string name="mpv_settings">MPV Settings</string>
 
+    <string name="handy">Handy</string>
+    <string name="handy_settings_summary">Sync a Handy device with interactive scenes</string>
+    <string name="handy_enable">Enable Handy</string>
+    <string name="handy_connection_key">Connection Key</string>
+    <string name="handy_connection_key_summary">The Connection Key shown in the Handy app</string>
+    <string name="handy_connection_key_not_set">Not set. Enter the Connection Key shown in the Handy app</string>
+    <string name="handy_test_connection">Test connection</string>
+    <string name="handy_test_connection_summary">Check that the Handy is online with this Connection Key</string>
+    <string name="handy_testing">Testing…</string>
+    <string name="handy_sync_offset">Sync offset</string>
+    <string name="handy_sync_offset_value">%1$d ms</string>
+    <string name="handy_show_load_confirmation">Show load confirmation</string>
+    <string name="handy_show_load_confirmation_summary">Show a message when a scene\'s script is loaded on the Handy</string>
+    <string name="handy_show_load_failure_notice">Show load failures</string>
+    <string name="handy_show_load_failure_notice_summary">Show a message when a scene\'s script could not be loaded on the Handy</string>
+    <string name="handy_script_loaded">Handy: script loaded</string>
+    <string name="handy_script_failed">Handy: script not loaded. %1$s</string>
+    <string name="handy_connected">Connected (model %1$s, firmware %2$s)</string>
+    <string name="handy_error_no_key">No Connection Key set</string>
+    <string name="handy_error_invalid_key">Connection Key format is invalid</string>
+    <string name="handy_error_offline">Handy is offline or the Connection Key is wrong</string>
+    <string name="handy_error_download">The Handy could not download the script from Stash. Check the Handy can reach the Stash server on your network</string>
+    <string name="handy_error_network">Could not reach the Handy servers</string>
+    <string name="handy_error_other">Handy error: %1$s</string>
+
 </resources>

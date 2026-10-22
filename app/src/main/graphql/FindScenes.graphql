@@ -102,6 +102,7 @@ fragment FullSceneData on Scene {
     rating100
     o_counter
     organized
+    interactive
     resume_time
     play_duration
     play_count

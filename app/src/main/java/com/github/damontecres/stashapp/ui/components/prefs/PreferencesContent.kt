@@ -1,5 +1,6 @@
 package com.github.damontecres.stashapp.ui.components.prefs
 
+import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -45,6 +46,9 @@ import androidx.tv.material3.Text
 import com.github.damontecres.stashapp.PreferenceScreenOption
 import com.github.damontecres.stashapp.R
 import com.github.damontecres.stashapp.RootActivity
+import com.github.damontecres.stashapp.handy.HandyApiV2
+import com.github.damontecres.stashapp.handy.HandyException
+import com.github.damontecres.stashapp.handy.describe
 import com.github.damontecres.stashapp.navigation.Destination
 import com.github.damontecres.stashapp.navigation.NavigationManager
 import com.github.damontecres.stashapp.ui.ComposeUiConfig
@@ -59,6 +63,7 @@ import com.github.damontecres.stashapp.util.StashServer
 import com.github.damontecres.stashapp.util.UpdateChecker
 import com.github.damontecres.stashapp.util.isNotNullOrBlank
 import com.github.damontecres.stashapp.util.preferences
+import com.github.damontecres.stashapp.util.updateHandyPreferences
 import kotlinx.coroutines.launch
 
 val basicPreferences =
@@ -86,6 +91,12 @@ val basicPreferences =
                 StashPreference.SkipForward,
                 StashPreference.SkipBack,
                 StashPreference.FinishedBehavior,
+            ),
+        ),
+        PreferenceGroup(
+            R.string.handy,
+            listOf(
+                StashPreference.HandySettings,
             ),
         ),
         PreferenceGroup(
@@ -235,6 +246,21 @@ val advancedPreferences =
         ),
     )
 
+val handyPreferences =
+    listOf(
+        PreferenceGroup(
+            R.string.handy,
+            listOf(
+                StashPreference.HandyEnable,
+                StashPreference.HandyConnectionKey,
+                StashPreference.HandyTestConnection,
+                StashPreference.HandySyncOffset,
+                StashPreference.HandyLoadConfirmation,
+                StashPreference.HandyLoadFailureNotice,
+            ),
+        ),
+    )
+
 @Composable
 fun PreferencesContent(
     server: StashServer,
@@ -276,19 +302,36 @@ fun PreferencesContent(
             PreferenceScreenOption.BASIC -> basicPreferences
             PreferenceScreenOption.ADVANCED -> advancedPreferences
             PreferenceScreenOption.USER_INTERFACE -> uiPreferences
+            PreferenceScreenOption.HANDY -> handyPreferences
         }
     val screenTitle =
         when (preferenceScreenOption) {
             PreferenceScreenOption.BASIC -> "Preferences"
             PreferenceScreenOption.ADVANCED -> "Advanced Preferences"
             PreferenceScreenOption.USER_INTERFACE -> "User Interface Preferences"
+            PreferenceScreenOption.HANDY -> "Handy Preferences"
         }
     LaunchedEffect(Unit) {
         onUpdateTitle?.invoke(AnnotatedString(screenTitle))
         if (preferenceScreenOption == PreferenceScreenOption.ADVANCED) {
             viewModel.init(context, server)
         }
+        if (preferenceScreenOption == PreferenceScreenOption.HANDY) {
+            // Start from the key set in Stash's own settings, if there is one
+            val serverKey = server.serverPreferences.handyKey
+            if (serverKey.isNotNullOrBlank()) {
+                preferences =
+                    context.preferences.updateData { prefs ->
+                        if (prefs.handyPreferences.connectionKey.isBlank()) {
+                            prefs.updateHandyPreferences { connectionKey = serverKey.trim() }
+                        } else {
+                            prefs
+                        }
+                    }
+            }
+        }
     }
+    var handyTestResult by remember { mutableStateOf<String?>(null) }
     val jobQueue by viewModel.runningJobs.observeAsState(listOf())
     val cacheUsage by viewModel.cacheUsage.observeAsState(CacheUsage(0, 0, 0, 0))
 
@@ -457,6 +500,35 @@ fun PreferencesContent(
                                 )
                             }
 
+                            StashPreference.HandyTestConnection -> {
+                                val testing = stringResource(R.string.handy_testing)
+                                ClickPreference(
+                                    title = stringResource(pref.title),
+                                    onClick = {
+                                        if (movementSounds) playOnClickSound(context)
+                                        handyTestResult = testing
+                                        scope.launch(StashCoroutineExceptionHandler()) {
+                                            handyTestResult =
+                                                testHandyConnection(
+                                                    context,
+                                                    preferences.handyPreferences.connectionKey,
+                                                    server,
+                                                )
+                                        }
+                                    },
+                                    summary =
+                                        handyTestResult
+                                            ?: stringResource(R.string.handy_test_connection_summary),
+                                    interactionSource = interactionSource,
+                                    modifier =
+                                        Modifier
+                                            .ifElse(
+                                                groupIndex == focusedIndex.first && prefIndex == focusedIndex.second,
+                                                Modifier.focusRequester(focusRequester),
+                                            ),
+                                )
+                            }
+
                             StashPreference.ScreensaverFilter -> {
                                 ClickPreference(
                                     title = stringResource(pref.title),
@@ -569,6 +641,18 @@ fun PreferencesContent(
         }
     }
 }
+
+private suspend fun testHandyConnection(
+    context: Context,
+    connectionKey: String,
+    server: StashServer,
+): String =
+    try {
+        val info = HandyApiV2(connectionKey.trim(), server.okHttpClient).info()
+        context.getString(R.string.handy_connected, info.model, info.firmwareVersion)
+    } catch (ex: HandyException) {
+        ex.describe(context)
+    }
 
 fun getPinPreferenceKey(pref: StashPreference<*>) =
     when (pref) {

@@ -7,6 +7,7 @@ import androidx.datastore.core.Serializer
 import androidx.datastore.dataStore
 import com.github.damontecres.stashapp.proto.AdvancedPreferences
 import com.github.damontecres.stashapp.proto.CachePreferences
+import com.github.damontecres.stashapp.proto.HandyPreferences
 import com.github.damontecres.stashapp.proto.InterfacePreferences
 import com.github.damontecres.stashapp.proto.MpvPreferences
 import com.github.damontecres.stashapp.proto.PinPreferences
@@ -208,4 +209,9 @@ inline fun StashPreferences.updatePinPreferences(block: PinPreferences.Builder.(
 inline fun StashPreferences.updateScreensaverPreferences(block: ScreensaverPreferences.Builder.() -> Unit): StashPreferences =
     update {
         screensaverPreferences = screensaverPreferences.toBuilder().apply(block).build()
+    }
+
+inline fun StashPreferences.updateHandyPreferences(block: HandyPreferences.Builder.() -> Unit): StashPreferences =
+    update {
+        handyPreferences = handyPreferences.toBuilder().apply(block).build()
     }

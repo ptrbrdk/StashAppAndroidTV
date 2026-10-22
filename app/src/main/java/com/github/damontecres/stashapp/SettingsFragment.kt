@@ -66,11 +66,14 @@ import java.io.File
 
 @Serializable
 enum class PreferenceScreenOption(
-    @XmlRes val preferenceRes: Int,
+    @XmlRes val preferenceRes: Int?,
 ) {
     BASIC(R.xml.root_preferences),
     ADVANCED(R.xml.advanced_preferences),
     USER_INTERFACE(R.xml.ui_preferences),
+
+    // Only available in the new UI
+    HANDY(null),
     ;
 
     companion object {

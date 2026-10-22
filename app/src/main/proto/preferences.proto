@@ -164,6 +164,15 @@ message ScreensaverPreferences {
   bool enabled = 1;
 }
 
+message HandyPreferences {
+  bool enabled = 1;
+  string connection_key = 2;
+  int32 sync_offset_ms = 3;
+  // optional so that unset means "on" for existing installs
+  optional bool show_load_confirmation = 4;
+  optional bool show_load_failure_notice = 5;
+}
+
 message StashPreferences {
   PinPreferences pin_preferences = 1;
   InterfacePreferences interface_preferences = 2;
@@ -173,6 +182,7 @@ message StashPreferences {
   AdvancedPreferences advanced_preferences = 6;
   SearchPreferences search_preferences = 7;
   ScreensaverPreferences screensaver_preferences = 9;
+  HandyPreferences handy_preferences = 10;
 
   bool preferences_migrated_v1 = 8;
 }

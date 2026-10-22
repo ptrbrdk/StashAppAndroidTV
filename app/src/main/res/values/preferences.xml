@@ -104,5 +104,10 @@
 
     <string name="pref_key_migration_complete" translatable="false">meta.preference.migration</string>
     <string name="pref_key_screensaver_enabled" translatable="false">screensaver.enabled</string>
+    <string name="pref_key_handy_enabled" translatable="false">handy.enabled</string>
+    <string name="pref_key_handy_connection_key" translatable="false">handy.connectionKey</string>
+    <string name="pref_key_handy_sync_offset" translatable="false">handy.syncOffsetMs</string>
+    <string name="pref_key_handy_load_confirmation" translatable="false">handy.showLoadConfirmation</string>
+    <string name="pref_key_handy_load_failure_notice" translatable="false">handy.showLoadFailureNotice</string>
 
 </resources>

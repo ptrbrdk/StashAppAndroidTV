@@ -62,6 +62,9 @@ class ServerPreferences(
 
     val sfwMode get() = preferences.getBoolean(PREF_INTERFACE_SFW_MODE, false)
 
+    /** The Handy Connection Key set in Stash's own interface settings */
+    val handyKey get() = preferences.getString(PREF_INTERFACE_HANDY_KEY, null)
+
     val customLocalesEnabled
         get() =
             preferences.getBoolean(
@@ -118,6 +121,7 @@ class ServerPreferences(
                         .isNotNullOrBlank(),
             )
             putBoolean(PREF_INTERFACE_SFW_MODE, config.configuration.`interface`.sfwContentMode)
+            putString(PREF_INTERFACE_HANDY_KEY, config.configuration.`interface`.handyKey)
         }
         val useRestring =
             config.configuration.`interface`.sfwContentMode ||
@@ -469,6 +473,7 @@ class ServerPreferences(
         const val PREF_INTERFACE_ABBREV_COUNTERS = "interface.abbreviateCounters"
         const val PREF_INTERFACE_CUSTOM_LOCALES_ENABLED = "interface.customLocalesEnabled"
         const val PREF_INTERFACE_SFW_MODE = "interface.sfwContentMode"
+        const val PREF_INTERFACE_HANDY_KEY = "interface.handyKey"
 
         const val PREF_JOB_SCAN = "app.job.scan"
         const val PREF_JOB_GENERATE = "app.job.generate"
