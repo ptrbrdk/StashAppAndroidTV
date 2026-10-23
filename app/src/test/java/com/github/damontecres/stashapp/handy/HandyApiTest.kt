@@ -1,0 +1,122 @@
+package com.github.damontecres.stashapp.handy
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+
+class HandyApiTest {
+    private val server = HangingServer()
+
+    @After
+    fun tearDown() {
+        server.close()
+    }
+
+    private fun api(setupTimeoutMs: Long = 60_000) =
+        HandyApiV2(
+            connectionKey = "abcde",
+            client = OkHttpClient(),
+            baseUrl = "http://127.0.0.1:${server.port}",
+            timeoutMs = 300,
+            setupTimeoutMs = setupTimeoutMs,
+        )
+
+    @Test
+    fun `cancelling a script load aborts it right away`() =
+        runBlocking {
+            // Off this thread, which blocks below waiting for the server
+            val load = async(Dispatchers.IO) { api().setupScript("http://stash/script") }
+            assertTrue(server.setupReceived.await(5, TimeUnit.SECONDS))
+            val start = System.nanoTime()
+            load.cancel()
+            val ex = runCatching { load.await() }.exceptionOrNull()
+            val elapsedMs = (System.nanoTime() - start) / 1_000_000
+            assertTrue("was $ex", ex is CancellationException)
+            assertTrue("took ${elapsedMs}ms", elapsedMs < 1_000)
+            // The server sees the connection closed
+            assertTrue(server.setupClosed.await(5, TimeUnit.SECONDS))
+        }
+
+    @Test
+    fun `a slow script load times out as a script load timeout`() =
+        runBlocking {
+            val ex = withTimeout(5_000) { runCatching { api(setupTimeoutMs = 300).setupScript("http://stash/script") } }
+            assertTrue("was ${ex.exceptionOrNull()}", ex.exceptionOrNull() is HandyException.ScriptLoadTimeout)
+        }
+
+    @Test
+    fun `other timeouts are network errors`() =
+        runBlocking {
+            server.hangOnEverything = true
+            val ex = withTimeout(5_000) { runCatching { api().stop() } }
+            assertTrue("was ${ex.exceptionOrNull()}", ex.exceptionOrNull() is HandyException.Network)
+        }
+
+    /**
+     * Answers PUT /mode, and never answers anything else
+     */
+    private class HangingServer {
+        private val socket = ServerSocket(0)
+        val port = socket.localPort
+        val setupReceived = CountDownLatch(1)
+        val setupClosed = CountDownLatch(1)
+
+        @Volatile
+        var hangOnEverything = false
+
+        init {
+            thread(isDaemon = true) {
+                while (!socket.isClosed) {
+                    val client = runCatching { socket.accept() }.getOrNull() ?: break
+                    thread(isDaemon = true) { serve(client) }
+                }
+            }
+        }
+
+        private fun serve(client: Socket) {
+            client.use {
+                val input = it.getInputStream().bufferedReader()
+                val output = it.getOutputStream()
+                while (true) {
+                    val requestLine = input.readLine() ?: return
+                    var length = 0
+                    while (true) {
+                        val header = input.readLine() ?: return
+                        if (header.isEmpty()) break
+                        if (header.startsWith("Content-Length:", ignoreCase = true)) {
+                            length = header.substringAfter(':').trim().toInt()
+                        }
+                    }
+                    repeat(length) { input.read() }
+                    if (!hangOnEverything && requestLine.contains("/mode")) {
+                        val body = """{"result":0}"""
+                        output.write(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n$body"
+                                .toByteArray(),
+                        )
+                        output.flush()
+                        continue
+                    }
+                    if (requestLine.contains("/hssp/setup")) setupReceived.countDown()
+                    // Hang until the client closes the connection
+                    while (input.read() != -1) Unit
+                    if (requestLine.contains("/hssp/setup")) setupClosed.countDown()
+                    return
+                }
+            }
+        }
+
+        fun close() = socket.close()
+    }
+}

@@ -57,3 +57,9 @@ fun v(
     println("VERBOSE: $tag: $msg")
     return 0
 }
+
+// Used by OkHttp
+fun isLoggable(
+    tag: String,
+    level: Int,
+): Boolean = false

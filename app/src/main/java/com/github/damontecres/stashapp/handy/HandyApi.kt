@@ -1,6 +1,7 @@
 package com.github.damontecres.stashapp.handy
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -12,12 +13,17 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resumeWithException
 
 /**
  * The commands this app sends to a Handy. Kept small so that a different API version can replace it.
@@ -68,6 +74,11 @@ sealed class HandyException(
         cause: Throwable,
     ) : HandyException(cause.message ?: "Network error", cause)
 
+    /** The device did not finish downloading the script in time, e.g. because it is large */
+    class ScriptLoadTimeout(
+        cause: Throwable,
+    ) : HandyException("Script load timed out", cause)
+
     class Api(
         val code: Int?,
         message: String,
@@ -81,13 +92,23 @@ class HandyApiV2(
     private val connectionKey: String,
     client: OkHttpClient,
     private val baseUrl: String = BASE_URL,
+    timeoutMs: Long = DEFAULT_TIMEOUT_MS,
+    setupTimeoutMs: Long = SETUP_TIMEOUT_MS,
 ) : HandyDevice {
     // Never cache device calls
     private val client =
         client
             .newBuilder()
             .cache(null)
-            .callTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+            .build()
+
+    private val setupClient =
+        this.client
+            .newBuilder()
+            .callTimeout(setupTimeoutMs, TimeUnit.MILLISECONDS)
+            // The server replies only once the device has the script, so wait as long for the reply
+            .readTimeout(setupTimeoutMs, TimeUnit.MILLISECONDS)
             .build()
 
     override suspend fun info(): HandyInfo {
@@ -109,7 +130,7 @@ class HandyApiV2(
     override suspend fun setupScript(url: String) {
         request("PUT", "/mode", buildJsonObject { put("mode", MODE_HSSP) })
         try {
-            request("PUT", "/hssp/setup", buildJsonObject { put("url", url) })
+            request("PUT", "/hssp/setup", buildJsonObject { put("url", url) }, scriptLoad = true)
         } catch (ex: HandyException.Api) {
             // Firmware 3 reports a failed download as a generic error
             if (ex.code == ERROR_GENERIC) throw HandyException.DownloadFailed(ex.message ?: "")
@@ -135,46 +156,85 @@ class HandyApiV2(
         request("PUT", "/hssp/stop")
     }
 
+    /**
+     * @param scriptLoad the request makes the device download a script: it uses the long timeout,
+     * reports timing out as [HandyException.ScriptLoadTimeout], and is aborted if cancelled
+     */
     private suspend fun request(
         method: String,
         path: String,
         body: JsonObject? = null,
-    ): JsonObject =
-        withContext(Dispatchers.IO) {
-            if (connectionKey.isBlank()) throw HandyException.NoConnectionKey()
-            if (!CONNECTION_KEY_REGEX.matches(connectionKey)) throw HandyException.InvalidConnectionKey()
-            val requestBody =
-                when {
-                    body != null -> body.toString().toRequestBody(JSON)
-                    method == "PUT" -> "".toRequestBody(JSON)
-                    else -> null
+        scriptLoad: Boolean = false,
+    ): JsonObject {
+        if (connectionKey.isBlank()) throw HandyException.NoConnectionKey()
+        if (!CONNECTION_KEY_REGEX.matches(connectionKey)) throw HandyException.InvalidConnectionKey()
+        val requestBody =
+            when {
+                body != null -> body.toString().toRequestBody(JSON)
+                method == "PUT" -> "".toRequestBody(JSON)
+                else -> null
+            }
+        val request =
+            Request
+                .Builder()
+                .url(baseUrl + path)
+                .header("X-Connection-Key", connectionKey)
+                .header("Accept", "application/json")
+                .method(method, requestBody)
+                .build()
+        val text =
+            try {
+                if (scriptLoad) {
+                    // Cancelling closes the connection at once, so the next command need not wait
+                    setupClient.newCall(request).awaitText()
+                } else {
+                    // Other commands, such as stop, always run to completion even if cancelled
+                    withContext(Dispatchers.IO) { client.newCall(request).execute().use { readText(it) } }
                 }
-            val request =
-                Request
-                    .Builder()
-                    .url(baseUrl + path)
-                    .header("X-Connection-Key", connectionKey)
-                    .header("Accept", "application/json")
-                    .method(method, requestBody)
-                    .build()
-            val text =
-                try {
-                    client.newCall(request).execute().use { response ->
-                        if (response.code == 400) throw HandyException.InvalidConnectionKey()
-                        if (!response.isSuccessful) {
-                            throw HandyException.Api(response.code, "HTTP ${response.code}")
-                        }
-                        response.body.string()
+            } catch (ex: InterruptedIOException) {
+                // Call and socket timeouts
+                throw if (scriptLoad) HandyException.ScriptLoadTimeout(ex) else HandyException.Network(ex)
+            } catch (ex: IOException) {
+                throw HandyException.Network(ex)
+            }
+        return parseResponse(text)
+    }
+
+    private suspend fun Call.awaitText(): String =
+        suspendCancellableCoroutine { cont ->
+            cont.invokeOnCancellation { cancel() }
+            enqueue(
+                object : Callback {
+                    override fun onFailure(
+                        call: Call,
+                        e: IOException,
+                    ) {
+                        cont.resumeWithException(e)
                     }
-                } catch (ex: IOException) {
-                    throw HandyException.Network(ex)
-                }
-            parseResponse(text)
+
+                    override fun onResponse(
+                        call: Call,
+                        response: Response,
+                    ) {
+                        cont.resumeWith(runCatching { response.use { readText(it) } })
+                    }
+                },
+            )
         }
+
+    private fun readText(response: Response): String {
+        if (response.code == 400) throw HandyException.InvalidConnectionKey()
+        if (!response.isSuccessful) throw HandyException.Api(response.code, "HTTP ${response.code}")
+        return response.body.string()
+    }
 
     companion object {
         const val BASE_URL = "https://www.handyfeeling.com/api/handy/v2"
         private const val MODE_HSSP = 1
+        const val DEFAULT_TIMEOUT_MS = 15_000L
+
+        // The Handy downloads the script during setup at roughly 30 KB/s, so large scripts take a while
+        const val SETUP_TIMEOUT_MS = 90_000L
         private val JSON = "application/json".toMediaType()
         private val CONNECTION_KEY_REGEX = Regex("^[a-zA-Z0-9]{5,64}$")
 

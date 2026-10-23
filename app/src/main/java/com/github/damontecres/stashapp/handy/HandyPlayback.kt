@@ -76,6 +76,7 @@ fun HandyException.describe(context: Context): String =
         is HandyException.Offline -> context.getString(R.string.handy_error_offline)
         is HandyException.DownloadFailed -> context.getString(R.string.handy_error_download)
         is HandyException.Network -> context.getString(R.string.handy_error_network)
+        is HandyException.ScriptLoadTimeout -> context.getString(R.string.handy_error_script_load_timeout)
         is HandyException.Api -> context.getString(R.string.handy_error_other, message)
     }
 

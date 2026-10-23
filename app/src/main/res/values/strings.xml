@@ -273,6 +273,7 @@
     <string name="handy_error_offline">Handy is offline or the Connection Key is wrong</string>
     <string name="handy_error_download">The Handy could not download the script from Stash. Check the Handy can reach the Stash server on your network</string>
     <string name="handy_error_network">Could not reach the Handy servers</string>
+    <string name="handy_error_script_load_timeout">The Handy took too long to respond. Large scripts can take over a minute to load</string>
     <string name="handy_error_other">Handy error: %1$s</string>
 
 </resources>
