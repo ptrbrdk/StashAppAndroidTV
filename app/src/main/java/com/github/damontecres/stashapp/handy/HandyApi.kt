@@ -255,7 +255,26 @@ class HandyApiV2(
                 throw HandyException.Offline()
             }
             if (code == ERROR_DOWNLOAD_FAILED) throw HandyException.DownloadFailed(message)
-            throw HandyException.Api(code, message)
+            throw HandyException.Api(code, errorDescription(code, error))
+        }
+
+        /**
+         * The Handy often sends an empty name and message, so the code is the only clue
+         */
+        private fun errorDescription(
+            code: Int?,
+            error: JsonObject,
+        ): String {
+            val details =
+                listOf("name", "message")
+                    .mapNotNull { error[it]?.jsonPrimitive?.content?.takeIf(String::isNotBlank) }
+                    .distinct()
+                    .joinToString(": ")
+            return when {
+                code == null -> details.ifBlank { "Unknown error" }
+                details.isBlank() -> "code $code"
+                else -> "code $code ($details)"
+            }
         }
 
         private const val ERROR_GENERIC = 4000

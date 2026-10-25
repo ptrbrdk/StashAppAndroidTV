@@ -105,4 +105,28 @@ class HandyHelpersTest {
             }.exceptionOrNull()
         assertTrue(ex is HandyException.DownloadFailed)
     }
+
+    @Test
+    fun `other errors include the code even without a message`() {
+        val ex =
+            runCatching {
+                HandyApiV2.parseResponse(
+                    """{"error":{"code":4006,"name":"","message":"","connected":true}}""",
+                )
+            }.exceptionOrNull()
+        assertTrue(ex is HandyException.Api)
+        assertEquals(4006, (ex as HandyException.Api).code)
+        assertEquals("code 4006", ex.message)
+    }
+
+    @Test
+    fun `other errors include the code and details`() {
+        val ex =
+            runCatching {
+                HandyApiV2.parseResponse(
+                    """{"error":{"code":2002,"name":"ModeMismatch","message":"Wrong mode","connected":true}}""",
+                )
+            }.exceptionOrNull()
+        assertEquals("code 2002 (ModeMismatch: Wrong mode)", ex?.message)
+    }
 }
