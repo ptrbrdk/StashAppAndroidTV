@@ -73,6 +73,7 @@ fun HandyException.describe(context: Context): String =
     when (this) {
         is HandyException.NoConnectionKey -> context.getString(R.string.handy_error_no_key)
         is HandyException.InvalidConnectionKey -> context.getString(R.string.handy_error_invalid_key)
+        is HandyException.ScriptUrlRejected -> context.getString(R.string.handy_error_script_url_rejected)
         is HandyException.Offline -> context.getString(R.string.handy_error_offline)
         is HandyException.DownloadFailed -> context.getString(R.string.handy_error_download)
         is HandyException.Network -> context.getString(R.string.handy_error_network)

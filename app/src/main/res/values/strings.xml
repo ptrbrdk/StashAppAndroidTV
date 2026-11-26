@@ -269,7 +269,8 @@
     <string name="handy_script_failed">Handy: script not loaded. %1$s</string>
     <string name="handy_connected">Connected (model %1$s, firmware %2$s)</string>
     <string name="handy_error_no_key">No Connection Key set</string>
-    <string name="handy_error_invalid_key">Connection Key format is invalid</string>
+    <string name="handy_error_invalid_key">Connection Key is invalid. Check it in the Handy app</string>
+    <string name="handy_error_script_url_rejected">The Handy servers could not reach the script</string>
     <string name="handy_error_offline">Handy is offline or the Connection Key is wrong</string>
     <string name="handy_error_download">The Handy could not download the script from Stash. Check the Handy can reach the Stash server on your network</string>
     <string name="handy_error_network">Could not reach the Handy servers</string>

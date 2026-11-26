@@ -62,6 +62,11 @@ sealed class HandyException(
 
     class InvalidConnectionKey : HandyException("Invalid connection key")
 
+    /** Handy's server refused the script URL, e.g. because it cannot reach it from the internet */
+    class ScriptUrlRejected(
+        message: String,
+    ) : HandyException(message)
+
     /** The device is not online, or the connection key does not match a device */
     class Offline : HandyException("Device not connected")
 
@@ -223,9 +228,10 @@ class HandyApiV2(
         }
 
     private fun readText(response: Response): String {
-        if (response.code == 400) throw HandyException.InvalidConnectionKey()
+        val text = response.body.string()
+        if (response.code == 400) throw badRequest(text)
         if (!response.isSuccessful) throw HandyException.Api(response.code, "HTTP ${response.code}")
-        return response.body.string()
+        return text
     }
 
     companion object {
@@ -257,6 +263,42 @@ class HandyApiV2(
             if (code == ERROR_DOWNLOAD_FAILED) throw HandyException.DownloadFailed(message)
             throw HandyException.Api(code, errorDescription(code, error))
         }
+
+        /**
+         * What an HTTP 400 means. Its body is `{"name": ..., "message": ...}`, and only some are about
+         * the connection key, e.g. `UNSUPPORTED_URL` when the server cannot fetch a script.
+         */
+        internal fun badRequest(text: String): HandyException {
+            val json = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull()
+            val name =
+                json
+                    ?.get("name")
+                    ?.jsonPrimitive
+                    ?.content
+                    .orEmpty()
+            val message =
+                json
+                    ?.get("message")
+                    ?.jsonPrimitive
+                    ?.content
+                    .orEmpty()
+            return when {
+                name == UNSUPPORTED_URL -> {
+                    HandyException.ScriptUrlRejected(message.ifBlank { name })
+                }
+
+                message.contains("connection key", ignoreCase = true) -> {
+                    HandyException.InvalidConnectionKey()
+                }
+
+                else -> {
+                    val details = listOf(name, message).filter(String::isNotBlank).distinct().joinToString(": ")
+                    HandyException.Api(400, details.ifBlank { "HTTP 400" })
+                }
+            }
+        }
+
+        private const val UNSUPPORTED_URL = "UNSUPPORTED_URL"
 
         /**
          * The Handy often sends an empty name and message, so the code is the only clue

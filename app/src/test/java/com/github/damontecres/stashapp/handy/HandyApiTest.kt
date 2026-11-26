@@ -63,6 +63,32 @@ class HandyApiTest {
             assertTrue("was ${ex.exceptionOrNull()}", ex.exceptionOrNull() is HandyException.Network)
         }
 
+    // Bodies as sent by the Handy v2 API
+    @Test
+    fun `bad request for a script url is not a connection key error`() {
+        val ex =
+            HandyApiV2.badRequest(
+                """{"name":"UNSUPPORTED_URL","message":"Unsupported url or the server can not access the script at the specified url"}""",
+            )
+        assertTrue("was $ex", ex is HandyException.ScriptUrlRejected)
+    }
+
+    @Test
+    fun `bad request for the connection key is a connection key error`() {
+        val invalid = HandyApiV2.badRequest("""{"name":"Bad request","message":"Invalid connection key or channel reference"}""")
+        assertTrue("was $invalid", invalid is HandyException.InvalidConnectionKey)
+        val missing = HandyApiV2.badRequest("""{"name":"Bad request","message":"Missing connection key in request"}""")
+        assertTrue("was $missing", missing is HandyException.InvalidConnectionKey)
+    }
+
+    @Test
+    fun `other bad requests keep the server's explanation`() {
+        val ex = HandyApiV2.badRequest("""{"name":"Bad request","message":"something else"}""")
+        assertTrue("was $ex", ex is HandyException.Api && ex.code == 400 && ex.message == "Bad request: something else")
+        val notJson = HandyApiV2.badRequest("oops")
+        assertTrue("was $notJson", notJson is HandyException.Api && notJson.message == "HTTP 400")
+    }
+
     /**
      * Answers PUT /mode, and never answers anything else
      */
