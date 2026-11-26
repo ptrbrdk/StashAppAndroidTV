@@ -96,10 +96,10 @@ import com.github.damontecres.stashapp.handy.HandyPlayerListener
 import com.github.damontecres.stashapp.handy.HandyServerTime
 import com.github.damontecres.stashapp.handy.HandySyncController
 import com.github.damontecres.stashapp.handy.describe
-import com.github.damontecres.stashapp.handy.handyScriptUrl
+import com.github.damontecres.stashapp.handy.fetchStashScript
 import com.github.damontecres.stashapp.handy.loadConfirmationEnabled
 import com.github.damontecres.stashapp.handy.loadFailureNoticeEnabled
-import com.github.damontecres.stashapp.handy.resolveHostForHandy
+import com.github.damontecres.stashapp.handy.stashScriptUrl
 import com.github.damontecres.stashapp.navigation.NavigationManager
 import com.github.damontecres.stashapp.playback.PlaylistFragment
 import com.github.damontecres.stashapp.playback.TrackActivityPlaybackListener
@@ -451,12 +451,12 @@ class PlaybackViewModel :
                         ?.id == sceneId
                 ) {
                     handy?.let { handy ->
-                        val scriptUrl =
+                        val script =
                             scene.paths.funscript
                                 ?.takeIf { scene.interactive }
-                                ?.let { handyScriptUrl(it, server.apiKey) }
-                                ?.let { withContext(Dispatchers.IO) { resolveHostForHandy(it) } }
-                        handy.loadScene(sceneId, scriptUrl)
+                                ?.let(::stashScriptUrl)
+                                ?.let { url -> suspend { fetchStashScript(server.okHttpClient, url) } }
+                        handy.loadScene(sceneId, script)
                     }
                 }
             }

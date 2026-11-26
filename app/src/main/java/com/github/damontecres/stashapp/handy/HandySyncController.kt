@@ -56,25 +56,27 @@ class HandySyncController(
     private var released = false
 
     /**
-     * A new scene is playing. [scriptUrl] is null when the scene is not interactive.
+     * A new scene is playing. [script] downloads its CSV script, and is null when the scene is not
+     * interactive. The script is put on Handy's script hosting for the device to download.
      *
      * Calling again for the scene already loaded or loading does nothing.
      */
     fun loadScene(
         sceneId: String,
-        scriptUrl: String?,
+        script: (suspend () -> ByteArray)?,
     ) {
         if (released || sceneId == this.sceneId) return
         clearScene()
         this.sceneId = sceneId
-        if (scriptUrl == null) return
+        if (script == null) return
         loadJob =
             scope.launch {
                 val result =
                     try {
+                        val url = device.uploadScript(script())
                         commands.withLock {
                             serverTimeOffset()
-                            device.setupScript(scriptUrl)
+                            device.setupScript(url)
                         }
                         HandyLoadResult.Loaded
                     } catch (ex: CancellationException) {

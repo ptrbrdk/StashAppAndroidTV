@@ -4,66 +4,42 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.net.InetAddress
-import java.net.UnknownHostException
 
 class HandyHelpersTest {
     @Test
     fun `script url points at Stash's CSV conversion`() {
         assertEquals(
             "http://192.168.1.5:9999/scene/12/interactive_csv",
-            handyScriptUrl("http://192.168.1.5:9999/scene/12/funscript", null),
-        )
-    }
-
-    @Test
-    fun `script url carries the api key`() {
-        assertEquals(
-            "http://stash:9999/scene/12/interactive_csv?apikey=abc",
-            handyScriptUrl("http://stash:9999/scene/12/funscript", "abc"),
+            stashScriptUrl("http://192.168.1.5:9999/scene/12/funscript"),
         )
         assertEquals(
-            "http://stash:9999/scene/12/interactive_csv?apikey=xyz",
-            handyScriptUrl("http://stash:9999/scene/12/funscript?apikey=xyz", "abc"),
+            "https://stash.example.com/scene/12/interactive_csv?apikey=xyz",
+            stashScriptUrl("https://stash.example.com/scene/12/funscript?apikey=xyz"),
         )
     }
 
     @Test
     fun `unexpected funscript urls are rejected`() {
-        assertNull(handyScriptUrl("not a url", null))
-        assertNull(handyScriptUrl("http://stash/scene/12/stream", null))
+        assertNull(stashScriptUrl("not a url"))
+        assertNull(stashScriptUrl("http://stash/scene/12/stream"))
     }
 
     @Test
-    fun `single label host names are replaced with the address this device resolves`() {
-        val lookup = { _: String -> listOf(InetAddress.getByAddress("falcon", byteArrayOf(192.toByte(), 168.toByte(), 3, 9))) }
+    fun `upload response gives the hosted url`() {
         assertEquals(
-            "http://192.168.3.9:9999/scene/1/interactive_csv?apikey=abc",
-            resolveHostForHandy("http://falcon:9999/scene/1/interactive_csv?apikey=abc", lookup),
+            "https://www.handyfeeling.com/api/hosting/v1/download/abc",
+            HandyApiV2.parseUploadResponse(
+                """{"url":"https://www.handyfeeling.com/api/hosting/v1/download/abc","success":true,"info":"File is uploaded"}""",
+            ),
         )
     }
 
     @Test
-    fun `fully qualified names are never resolved`() {
-        val lookup = { _: String -> throw AssertionError("should not look up") }
-        assertEquals(
-            "https://stash.example.com/scene/1/interactive_csv",
-            resolveHostForHandy("https://stash.example.com/scene/1/interactive_csv", lookup),
-        )
-        assertEquals(
-            "http://falcon.home.lan:9999/x",
-            resolveHostForHandy("http://falcon.home.lan:9999/x", lookup),
-        )
-    }
-
-    @Test
-    fun `addresses and unresolvable hosts are left alone`() {
-        val fail = { _: String -> throw UnknownHostException() }
-        assertEquals("http://[::1]:9999/x", resolveHostForHandy("http://[::1]:9999/x", fail))
-        assertEquals("http://10.0.0.2:9999/x", resolveHostForHandy("http://10.0.0.2:9999/x", fail))
-        assertEquals("http://nowhere:9999/x", resolveHostForHandy("http://nowhere:9999/x", fail))
-        val loopback = { _: String -> listOf(InetAddress.getByAddress("me", byteArrayOf(127, 0, 1, 1))) }
-        assertEquals("http://me:9999/x", resolveHostForHandy("http://me:9999/x", loopback))
+    fun `failed uploads are recognised`() {
+        val rejected = runCatching { HandyApiV2.parseUploadResponse("\"missing or bad file\"") }.exceptionOrNull()
+        assertTrue("was $rejected", rejected is HandyException.UploadFailed)
+        val unsuccessful = runCatching { HandyApiV2.parseUploadResponse("""{"success":false,"info":"too big"}""") }.exceptionOrNull()
+        assertTrue("was $unsuccessful", unsuccessful is HandyException.UploadFailed && unsuccessful.message == "too big")
     }
 
     @Test

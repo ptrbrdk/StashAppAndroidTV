@@ -7,6 +7,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.ServerSocket
@@ -28,6 +29,7 @@ class HandyApiTest {
             connectionKey = "abcde",
             client = OkHttpClient(),
             baseUrl = "http://127.0.0.1:${server.port}",
+            uploadUrl = "http://127.0.0.1:${server.port}/upload?local=true",
             timeoutMs = 300,
             setupTimeoutMs = setupTimeoutMs,
         )
@@ -63,6 +65,16 @@ class HandyApiTest {
             assertTrue("was ${ex.exceptionOrNull()}", ex.exceptionOrNull() is HandyException.Network)
         }
 
+    @Test
+    fun `scripts are uploaded as a file and the hosted url returned`() =
+        runBlocking {
+            val url = withTimeout(5_000) { api().uploadScript("0,0\n1000,100".toByteArray()) }
+            assertEquals("https://hosted/abc", url)
+            val body = server.uploadBody
+            assertTrue(body, body.contains("""name="syncFile"; filename="script.csv""""))
+            assertTrue(body, body.contains("0,0\n1000,100"))
+        }
+
     // Bodies as sent by the Handy v2 API
     @Test
     fun `bad request for a script url is not a connection key error`() {
@@ -90,7 +102,7 @@ class HandyApiTest {
     }
 
     /**
-     * Answers PUT /mode, and never answers anything else
+     * Answers PUT /mode and uploads, and never answers anything else
      */
     private class HangingServer {
         private val socket = ServerSocket(0)
@@ -100,6 +112,9 @@ class HandyApiTest {
 
         @Volatile
         var hangOnEverything = false
+
+        @Volatile
+        var uploadBody = ""
 
         init {
             thread(isDaemon = true) {
@@ -124,9 +139,11 @@ class HandyApiTest {
                             length = header.substringAfter(':').trim().toInt()
                         }
                     }
-                    repeat(length) { input.read() }
-                    if (!hangOnEverything && requestLine.contains("/mode")) {
-                        val body = """{"result":0}"""
+                    val received = CharArray(length).also { buffer -> repeat(length) { i -> buffer[i] = input.read().toChar() } }
+                    val isUpload = requestLine.contains("/upload")
+                    if (isUpload) uploadBody = String(received)
+                    if (!hangOnEverything && (isUpload || requestLine.contains("/mode"))) {
+                        val body = if (isUpload) """{"url":"https://hosted/abc","success":true}""" else """{"result":0}"""
                         output.write(
                             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n$body"
                                 .toByteArray(),

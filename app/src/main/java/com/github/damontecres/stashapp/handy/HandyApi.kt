@@ -16,6 +16,7 @@ import kotlinx.serialization.json.put
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -34,7 +35,13 @@ interface HandyDevice {
     suspend fun serverTime(): Long
 
     /**
-     * Load the script at [url] for HSSP playback. The Handy downloads it itself.
+     * Put a CSV script on Handy's script hosting, returning the URL to give [setupScript]
+     */
+    suspend fun uploadScript(csv: ByteArray): String
+
+    /**
+     * Load the script at [url] for HSSP playback. Handy's server only accepts URLs it can reach from
+     * the internet (firmware 4 refuses every LAN URL), so use one from [uploadScript].
      */
     suspend fun setupScript(url: String)
 
@@ -75,6 +82,16 @@ sealed class HandyException(
         message: String,
     ) : HandyException(message)
 
+    /** The script could not be downloaded from Stash */
+    class ScriptFetchFailed(
+        message: String,
+    ) : HandyException(message)
+
+    /** The script could not be put on Handy's script hosting */
+    class UploadFailed(
+        message: String,
+    ) : HandyException(message)
+
     class Network(
         cause: Throwable,
     ) : HandyException(cause.message ?: "Network error", cause)
@@ -91,12 +108,14 @@ sealed class HandyException(
 }
 
 /**
- * Client for the Handy REST API v2 (firmware 3). See docs/adr/0001-handy-api-v2.md in the workspace.
+ * Client for the Handy REST API v2 (firmware 3, still served for firmware 4), and for Handy's script
+ * hosting. See docs/adr/0001-handy-api-v2.md and 0002-script-delivery-to-handy.md in the workspace.
  */
 class HandyApiV2(
     private val connectionKey: String,
     client: OkHttpClient,
     private val baseUrl: String = BASE_URL,
+    private val uploadUrl: String = UPLOAD_URL,
     timeoutMs: Long = DEFAULT_TIMEOUT_MS,
     setupTimeoutMs: Long = SETUP_TIMEOUT_MS,
 ) : HandyDevice {
@@ -131,6 +150,34 @@ class HandyApiV2(
     override suspend fun serverTime(): Long =
         request("GET", "/servertime")["serverTime"]?.jsonPrimitive?.longOrNull
             ?: throw HandyException.Api(null, "Missing serverTime")
+
+    override suspend fun uploadScript(csv: ByteArray): String {
+        val body =
+            MultipartBody
+                .Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("syncFile", "script.csv", csv.toRequestBody(CSV))
+                .build()
+        val request =
+            Request
+                .Builder()
+                .url(uploadUrl)
+                .post(body)
+                .build()
+        val text =
+            try {
+                withContext(Dispatchers.IO) {
+                    client.newCall(request).execute().use {
+                        val text = it.body.string()
+                        if (!it.isSuccessful) throw HandyException.UploadFailed("HTTP ${it.code}: ${text.take(100)}")
+                        text
+                    }
+                }
+            } catch (ex: IOException) {
+                throw HandyException.Network(ex)
+            }
+        return parseUploadResponse(text)
+    }
 
     override suspend fun setupScript(url: String) {
         request("PUT", "/mode", buildJsonObject { put("mode", MODE_HSSP) })
@@ -236,6 +283,26 @@ class HandyApiV2(
 
     companion object {
         const val BASE_URL = "https://www.handyfeeling.com/api/handy/v2"
+
+        // Handy's script hosting, as used by Stash's web player
+        const val UPLOAD_URL = "https://www.handyfeeling.com/api/sync/upload?local=true"
+        private val CSV = "text/csv".toMediaType()
+
+        /**
+         * The hosted URL from an upload response, e.g. `{"url": "https://...", "success": true}`
+         */
+        internal fun parseUploadResponse(text: String): String {
+            val json =
+                runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull()
+                    ?: throw HandyException.UploadFailed("Unexpected response: ${text.take(100)}")
+            val url = json["url"]?.jsonPrimitive?.content
+            if (json["success"]?.jsonPrimitive?.booleanOrNull != true || url.isNullOrBlank()) {
+                val info = json["info"]?.jsonPrimitive?.content
+                throw HandyException.UploadFailed(info ?: "Unexpected response: ${text.take(100)}")
+            }
+            return url
+        }
+
         private const val MODE_HSSP = 1
         const val DEFAULT_TIMEOUT_MS = 15_000L
 

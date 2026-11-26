@@ -5,12 +5,14 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import com.github.damontecres.stashapp.R
 import com.github.damontecres.stashapp.proto.HandyPreferences
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import java.net.Inet4Address
-import java.net.InetAddress
-import java.net.UnknownHostException
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.IOException
 import kotlin.time.Duration.Companion.minutes
 
 val HandyPreferences.loadConfirmationEnabled get() = !hasShowLoadConfirmation() || showLoadConfirmation
@@ -18,56 +20,38 @@ val HandyPreferences.loadConfirmationEnabled get() = !hasShowLoadConfirmation() 
 val HandyPreferences.loadFailureNoticeEnabled get() = !hasShowLoadFailureNotice() || showLoadFailureNotice
 
 /**
- * The URL the Handy should download a scene's script from: Stash's CSV conversion of the scene's
- * Funscript, which the Handy fetches directly from the Stash server.
+ * Where Stash serves a scene's script as CSV, the format the Handy plays
  *
  * @param funscriptUrl the scene's `paths.funscript`
  */
-fun handyScriptUrl(
-    funscriptUrl: String,
-    apiKey: String?,
-): String? {
+fun stashScriptUrl(funscriptUrl: String): String? {
     val url = funscriptUrl.toHttpUrlOrNull() ?: return null
     if (url.pathSegments.lastOrNull() != "funscript") return null
     return url
         .newBuilder()
         .setPathSegment(url.pathSize - 1, "interactive_csv")
-        .apply {
-            if (!apiKey.isNullOrBlank() && url.queryParameter("apikey") == null) {
-                addQueryParameter("apikey", apiKey)
-            }
-        }.build()
+        .build()
         .toString()
 }
 
 /**
- * If [url]'s host is a single-label name (e.g. `falcon`), replace it with the IPv4 address this
- * device resolves it to.
- *
- * The Handy downloads scripts itself and does not apply the network's DNS search domain, so it
- * cannot resolve bare host names. Fully qualified names are left alone so that they still work
- * behind reverse proxies, as are IP addresses and names that cannot be resolved. Blocking: call off
- * the main thread.
+ * Download a scene's CSV script from Stash. [client] authenticates to Stash, so the API key never
+ * leaves the LAN.
  */
-fun resolveHostForHandy(
+suspend fun fetchStashScript(
+    client: OkHttpClient,
     url: String,
-    lookup: (String) -> List<InetAddress> = { InetAddress.getAllByName(it).toList() },
-): String {
-    val parsed = url.toHttpUrlOrNull() ?: return url
-    // FQDNs and IPv4 addresses contain a dot, IPv6 addresses a colon
-    if (parsed.host.contains('.') || parsed.host.contains(':')) return url
-    val address =
+): ByteArray =
+    withContext(Dispatchers.IO) {
         try {
-            lookup(parsed.host).filterIsInstance<Inet4Address>().firstOrNull { !it.isLoopbackAddress }
-        } catch (ex: UnknownHostException) {
-            null
-        } ?: return url
-    return parsed
-        .newBuilder()
-        .host(address.hostAddress!!)
-        .build()
-        .toString()
-}
+            client.newCall(Request.Builder().url(url).build()).execute().use {
+                if (!it.isSuccessful) throw HandyException.ScriptFetchFailed("HTTP ${it.code}")
+                it.body.bytes()
+            }
+        } catch (ex: IOException) {
+            throw HandyException.ScriptFetchFailed(ex.message ?: "Network error")
+        }
+    }
 
 fun HandyException.describe(context: Context): String =
     when (this) {
@@ -76,6 +60,8 @@ fun HandyException.describe(context: Context): String =
         is HandyException.ScriptUrlRejected -> context.getString(R.string.handy_error_script_url_rejected)
         is HandyException.Offline -> context.getString(R.string.handy_error_offline)
         is HandyException.DownloadFailed -> context.getString(R.string.handy_error_download)
+        is HandyException.ScriptFetchFailed -> context.getString(R.string.handy_error_script_fetch, message)
+        is HandyException.UploadFailed -> context.getString(R.string.handy_error_upload, message)
         is HandyException.Network -> context.getString(R.string.handy_error_network)
         is HandyException.ScriptLoadTimeout -> context.getString(R.string.handy_error_script_load_timeout)
         is HandyException.Api -> context.getString(R.string.handy_error_other, message)

@@ -10,15 +10,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private const val SERVER_OFFSET = 5_000L
-private const val SCRIPT = "http://stash.local/scene/1/interactive_csv"
+private const val CSV = "0,0\n1000,100"
+private const val HOSTED = "https://hosted/$CSV"
+private val SCRIPT: suspend () -> ByteArray = { CSV.toByteArray() }
 
 private class FakeHandy : HandyDevice {
     val commands = mutableListOf<String>()
     var failSetup: HandyException? = null
+    var failUpload: HandyException? = null
 
     override suspend fun info() = HandyInfo("H01", "3.2.0")
 
     override suspend fun serverTime() = 0L
+
+    override suspend fun uploadScript(csv: ByteArray): String {
+        failUpload?.let { throw it }
+        return "https://hosted/${String(csv)}"
+    }
 
     override suspend fun setupScript(url: String) {
         failSetup?.let { throw it }
@@ -64,7 +72,7 @@ class HandySyncControllerTest {
             handy.setPlaying(true, 1f)
             handy.loadScene("1", SCRIPT)
             testScheduler.advanceUntilIdle()
-            assertEquals(listOf("setup $SCRIPT", "play 42000 @$expectedServerTime"), device.commands)
+            assertEquals(listOf("setup $HOSTED", "play 42000 @$expectedServerTime"), device.commands)
             assertEquals(listOf("1" to HandyLoadResult.Loaded), results)
         }
 
@@ -74,7 +82,7 @@ class HandySyncControllerTest {
             val handy = controller()
             handy.loadScene("1", SCRIPT)
             testScheduler.advanceUntilIdle()
-            assertEquals(listOf("setup $SCRIPT"), device.commands)
+            assertEquals(listOf("setup $HOSTED"), device.commands)
             position = 1_000
             handy.setPlaying(true, 1f)
             testScheduler.advanceUntilIdle()
@@ -195,9 +203,9 @@ class HandySyncControllerTest {
 
             handy.clearScene()
             position = 0
-            handy.loadScene("2", "script2")
+            handy.loadScene("2") { "script2".toByteArray() }
             testScheduler.advanceUntilIdle()
-            assertEquals(listOf("stop", "setup script2", "play 0 @$expectedServerTime"), device.commands)
+            assertEquals(listOf("stop", "setup https://hosted/script2", "play 0 @$expectedServerTime"), device.commands)
         }
 
     @Test
@@ -208,7 +216,7 @@ class HandySyncControllerTest {
             testScheduler.advanceUntilIdle()
             handy.loadScene("1", SCRIPT)
             testScheduler.advanceUntilIdle()
-            assertEquals(listOf("setup $SCRIPT"), device.commands)
+            assertEquals(listOf("setup $HOSTED"), device.commands)
             assertEquals(1, results.size)
         }
 
@@ -223,6 +231,30 @@ class HandySyncControllerTest {
             testScheduler.advanceUntilIdle()
             handy.onSeek()
             handy.setPlaying(false, 1f)
+            testScheduler.advanceUntilIdle()
+            assertTrue(device.commands.isEmpty())
+            assertEquals(listOf("1" to HandyLoadResult.Failed(error)), results)
+        }
+
+    @Test
+    fun `failed upload is reported and the script is not set up`() =
+        runTest {
+            val handy = controller()
+            val error = HandyException.UploadFailed("missing or bad file")
+            device.failUpload = error
+            handy.setPlaying(true, 1f)
+            handy.loadScene("1", SCRIPT)
+            testScheduler.advanceUntilIdle()
+            assertTrue(device.commands.isEmpty())
+            assertEquals(listOf("1" to HandyLoadResult.Failed(error)), results)
+        }
+
+    @Test
+    fun `failed download from Stash is reported`() =
+        runTest {
+            val handy = controller()
+            val error = HandyException.ScriptFetchFailed("HTTP 401")
+            handy.loadScene("1") { throw error }
             testScheduler.advanceUntilIdle()
             assertTrue(device.commands.isEmpty())
             assertEquals(listOf("1" to HandyLoadResult.Failed(error)), results)
