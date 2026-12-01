@@ -44,7 +44,9 @@ suspend fun fetchStashScript(
 ): ByteArray =
     withContext(Dispatchers.IO) {
         try {
-            client.newCall(Request.Builder().url(url).build()).execute().use {
+            // Stash redirects to its login page if the API key is missing or wrong
+            val noRedirects = client.newBuilder().followRedirects(false).build()
+            noRedirects.newCall(Request.Builder().url(url).build()).execute().use {
                 if (!it.isSuccessful) throw HandyException.ScriptFetchFailed("HTTP ${it.code}")
                 it.body.bytes()
             }

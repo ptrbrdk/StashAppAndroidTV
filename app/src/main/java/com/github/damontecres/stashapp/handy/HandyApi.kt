@@ -109,7 +109,7 @@ sealed class HandyException(
 
 /**
  * Client for the Handy REST API v2 (firmware 3, still served for firmware 4), and for Handy's script
- * hosting. See docs/adr/0001-handy-api-v2.md and 0002-script-delivery-to-handy.md in the workspace.
+ * hosting
  */
 class HandyApiV2(
     private val connectionKey: String,

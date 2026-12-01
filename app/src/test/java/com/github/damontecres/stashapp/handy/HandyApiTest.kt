@@ -75,6 +75,23 @@ class HandyApiTest {
             assertTrue(body, body.contains("0,0\n1000,100"))
         }
 
+    @Test
+    fun `a script is downloaded from Stash`() =
+        runBlocking {
+            val csv = withTimeout(5_000) { fetchStashScript(OkHttpClient(), "http://127.0.0.1:${server.port}/scene/1/interactive_csv") }
+            assertEquals("0,0\n1000,100", String(csv))
+        }
+
+    @Test
+    fun `a redirect to Stash's login page is not a script`() =
+        runBlocking {
+            val ex =
+                withTimeout(5_000) {
+                    runCatching { fetchStashScript(OkHttpClient(), "http://127.0.0.1:${server.port}/scene/2/interactive_csv") }
+                }.exceptionOrNull()
+            assertTrue("was $ex", ex is HandyException.ScriptFetchFailed && ex.message == "HTTP 302")
+        }
+
     // Bodies as sent by the Handy v2 API
     @Test
     fun `bad request for a script url is not a connection key error`() {
@@ -102,7 +119,8 @@ class HandyApiTest {
     }
 
     /**
-     * Answers PUT /mode and uploads, and never answers anything else
+     * Answers PUT /mode, uploads, and Stash's script and login pages, and never answers anything
+     * else. Scene 2's script redirects to the login page.
      */
     private class HangingServer {
         private val socket = ServerSocket(0)
@@ -140,6 +158,19 @@ class HandyApiTest {
                         }
                     }
                     val received = CharArray(length).also { buffer -> repeat(length) { i -> buffer[i] = input.read().toChar() } }
+                    val page =
+                        when {
+                            requestLine.contains("/scene/1/") -> "200 OK\r\n" to "0,0\n1000,100"
+                            requestLine.contains("/scene/2/") -> "302 Found\r\nLocation: /login\r\n" to ""
+                            requestLine.contains("/login") -> "200 OK\r\n" to "<html></html>"
+                            else -> null
+                        }
+                    if (page != null) {
+                        val (head, content) = page
+                        output.write("HTTP/1.1 ${head}Content-Length: ${content.length}\r\n\r\n$content".toByteArray())
+                        output.flush()
+                        continue
+                    }
                     val isUpload = requestLine.contains("/upload")
                     if (isUpload) uploadBody = String(received)
                     if (!hangOnEverything && (isUpload || requestLine.contains("/mode"))) {
