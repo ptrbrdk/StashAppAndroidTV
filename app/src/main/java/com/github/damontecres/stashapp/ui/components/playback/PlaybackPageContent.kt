@@ -192,6 +192,7 @@ class PlaybackViewModel :
         this.markersEnabled = markersEnabled
         this.saveFilters = saveFilters
         this.videoFiltersEnabled = videoFiltersEnabled
+	this.uiConfig = uiConfig
         this.exceptionHandler = LoggingCoroutineExceptionHandler(server, viewModelScope)
         player.addListener(this)
         addCloseable { player.removeListener(this@PlaybackViewModel) }
